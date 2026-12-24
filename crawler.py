@@ -22,29 +22,29 @@ def update_rss_data():
     url = 'http://www.ntis.go.kr/rndgate/unRndRss.xml?prt=100&bbs=true'
     allowed_depts = ["과학기술정보통신부", "교육부", "보건복지부", "산업통상부", "식품의약품안전처", "질병관리청", "기타"]
     
-    # 학생 대상 공고 판별 키워드
+    # 학생 및 포닥 대상 공고 판별 키워드 (소문자 기준 비교)
     student_keywords = [
         "학생", "학부생", "대학원", "석사과정", "박사과정", 
-        "학문후속세대", "연구장려금", "펠로우십"
+        "학문후속세대", "연구장려금", "펠로우십", "포닥", "post-doc"
     ]
     
     file_path = 'data.json'
     existing_data = json.load(open(file_path, 'r', encoding='utf-8')) if os.path.exists(file_path) else []
     
-    # 1. 기존 누적 데이터 중 학생 키워드 포함 공고만 남기기
+    # 1. 기존 누적 데이터 중 키워드 포함 공고 유지
     filtered_existing = []
     for item in existing_data:
         if item.get('isStudent'):
             filtered_existing.append(item)
         else:
-            title = item.get('title', '')
-            if any(kw in title for kw in student_keywords):
+            title_lower = item.get('title', '').lower()
+            if any(kw in title_lower for kw in student_keywords):
                 item['isStudent'] = True
                 filtered_existing.append(item)
                 
     existing_links = {d.get('link') for d in filtered_existing}
     
-    # 2. 신규 RSS 공고 수집 (제목 + 본문 검사)
+    # 2. 신규 RSS 공고 수집 (제목 + 본문 검사, 대소문자 무시)
     try:
         response = requests.get(url)
         response.raise_for_status()
@@ -58,9 +58,9 @@ def update_rss_data():
                 
             title = item.findtext('title', default='제목 없음')
             description = item.findtext('description', default='')
-            full_text = f"{title} {description}"
+            full_text_lower = f"{title} {description}".lower()
             
-            if not any(kw in full_text for kw in student_keywords):
+            if not any(kw in full_text_lower for kw in student_keywords):
                 continue
                 
             appbegin = item.findtext('appbegin') or item.findtext('appBegin') or ''
