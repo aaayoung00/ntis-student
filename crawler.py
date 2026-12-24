@@ -19,9 +19,32 @@ def format_budget(amount_str):
     return f"{val:,}원" if mil == 0 else f"{mil:,}백만원"
 
 def update_rss_data():
-    url = 'http://www.ntis.go.kr/rndgate/unRndRss.xml?prt=100'
+    url = 'http://www.ntis.go.kr/rndgate/unRndRss.xml?prt=100&bbs=true'
     allowed_depts = ["과학기술정보통신부", "교육부", "보건복지부", "산업통상부", "식품의약품안전처", "질병관리청", "기타"]
     
+    # 학생 대상 공고 판별 키워드
+    student_keywords = [
+        "학생", "학부생", "대학원", "석사과정", "박사과정", 
+        "학문후속세대", "연구장려금", "펠로우십"
+    ]
+    
+    file_path = 'data.json'
+    existing_data = json.load(open(file_path, 'r', encoding='utf-8')) if os.path.exists(file_path) else []
+    
+    # 1. 기존 누적 데이터 중 학생 키워드 포함 공고만 남기기
+    filtered_existing = []
+    for item in existing_data:
+        if item.get('isStudent'):
+            filtered_existing.append(item)
+        else:
+            title = item.get('title', '')
+            if any(kw in title for kw in student_keywords):
+                item['isStudent'] = True
+                filtered_existing.append(item)
+                
+    existing_links = {d.get('link') for d in filtered_existing}
+    
+    # 2. 신규 RSS 공고 수집 (제목 + 본문 검사)
     try:
         response = requests.get(url)
         response.raise_for_status()
@@ -30,7 +53,15 @@ def update_rss_data():
         new_items = []
         for item in root.findall('.//item'):
             raw_dept = item.findtext('author', default='-').strip()
-            if raw_dept not in allowed_depts: continue
+            if raw_dept not in allowed_depts:
+                continue
+                
+            title = item.findtext('title', default='제목 없음')
+            description = item.findtext('description', default='')
+            full_text = f"{title} {description}"
+            
+            if not any(kw in full_text for kw in student_keywords):
+                continue
                 
             appbegin = item.findtext('appbegin') or item.findtext('appBegin') or ''
             appdue = item.findtext('appdue') or item.findtext('appDue') or ''
@@ -38,26 +69,23 @@ def update_rss_data():
                 
             new_items.append({
                 'department': raw_dept,
-                'title': item.findtext('title', default='제목 없음'),
+                'title': title,
                 'link': item.findtext('link', default='#'),
                 'agency': item.findtext('category', default='-'),
                 'date': format_date(item.findtext('pubDate', default='')),
                 'appPeriod': f"{appbegin_f} ~ {appdue_f}" if appbegin_f and appdue_f else "-",
                 'appBegin': appbegin_f,
                 'appDue': appdue_f,
-                'amount': format_budget(item.findtext('budget', default=''))
+                'amount': format_budget(item.findtext('budget', default='')),
+                'isStudent': True
             })
             
-        file_path = 'data.json'
-        existing_data = json.load(open(file_path, 'r', encoding='utf-8')) if os.path.exists(file_path) else []
-        existing_links = {d.get('link') for d in existing_data}
-        
         for item in reversed(new_items):
             if item['link'] not in existing_links:
-                existing_data.insert(0, item)
+                filtered_existing.insert(0, item)
                 
         with open(file_path, 'w', encoding='utf-8') as f:
-            json.dump(existing_data, f, ensure_ascii=False, indent=4)
+            json.dump(filtered_existing, f, ensure_ascii=False, indent=4)
             
     except Exception as e:
         print(f"오류 발생: {e}")
